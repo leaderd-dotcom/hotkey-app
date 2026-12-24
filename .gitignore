@@ -1,0 +1,5 @@
+# Ignore everything except the app itself (personal shortcuts stay private).
+*
+!.gitignore
+!README.md
+!HotkeyApp.ahk
