@@ -45,9 +45,11 @@ ApplyShortcuts()
 #HotIf InsertIsPrintScreen
 Insert::PrintScreen
 #HotIf AltTapHello
+; An unused key hides the Alt tap from the window. Otherwise its menu opens and eats the "H".
+~LAlt::Send "{Blind}{vkE8}"
 ~LAlt Up:: {
     if A_PriorKey = "LAlt"
-        Send "hello{Enter}"
+        Send "Hello{Enter}"
 }
 #HotIf
 
@@ -182,7 +184,7 @@ BuildWindow() {
     box1 := MainGui.Add("Checkbox", "xm y+16", "Insert key takes a screenshot (Print Screen)")
     box1.Value := InsertIsPrintScreen
     box1.OnEvent("Click", (ctrl, *) => SetOption("InsertIsPrintScreen", ctrl.Value))
-    box2 := MainGui.Add("Checkbox", "xm", "Tapping left Alt alone types `"hello`" and presses Enter")
+    box2 := MainGui.Add("Checkbox", "xm", "Tapping left Alt alone types `"Hello`" and presses Enter")
     box2.Value := AltTapHello
     box2.OnEvent("Click", (ctrl, *) => SetOption("AltTapHello", ctrl.Value))
     MainGui.SetFont("s9 c666666")

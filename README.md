@@ -25,7 +25,7 @@ It comes with one example: **Ctrl+H** types "Hello sir".
 Two extra options:
 
 - The Insert key takes a screenshot (Print Screen). On by default.
-- Tapping left Alt alone types "hello" and presses Enter. Off by default.
+- Tapping left Alt alone types "Hello" and presses Enter. Off by default.
 
 Closing the window keeps the shortcuts working. To stop them, right-click the
 **H** icon and choose **Pause shortcuts** or **Quit**.
