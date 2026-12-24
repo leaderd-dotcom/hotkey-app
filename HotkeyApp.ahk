@@ -8,7 +8,7 @@
 Persistent
 
 APP_NAME := "Hotkey App"
-VERSION := "1.2.0"   ; raise this for every upload, or nobody gets the update
+VERSION := "1.2.1"   ; raise this for every upload, or nobody gets the update
 UPDATE_URL := "https://raw.githubusercontent.com/leaderd-dotcom/hotkey-app/main/HotkeyApp.ahk"
 UPDATE_EVERY := 4 * 60 * 60 * 1000   ; 4 hours
 UPDATE_RETRY := 10 * 60 * 1000       ; 10 minutes, when the app was in use
@@ -278,6 +278,9 @@ TypeText(item) {
     ; Type after the key is let go. A held key would repeat and mix extra letters into the text.
     base := BaseCode(SplitKey(item.key).main)
     WaitForRelease(base, 3000)
+    ; Ctrl still held could turn Enter into Ctrl+Enter, which many chats do not send.
+    for name in ["Ctrl", "Alt", "Shift"]
+        WaitForRelease(name, 1000)
     lines := StrSplit(item.text, "`n")
     if item.separate {
         ; Every line is its own message. Empty lines are left out.
@@ -286,11 +289,12 @@ TypeText(item) {
             if Trim(line) = ""
                 continue
             if !first {
-                Send "{Enter}"
+                PressEnter(before)
                 Sleep 200          ; time for the chat to send it and empty its box
             }
             SendText line
             first := false
+            before := line
         }
     } else {
         ; Shift+Enter starts a new line in a chat without sending the message.
@@ -301,8 +305,17 @@ TypeText(item) {
         }
     }
     if item.enter
-        Send "{Enter}"
+        PressEnter(RTrim(item.text, "`n"))
     WaitForRelease(base, 10000)
+}
+
+PressEnter(text) {
+    ; After a word like #B930 or @name, chats show a list of suggestions, and Enter would
+    ; pick from the list and not send. A space closes the list.
+    if RegExMatch(text, "(^|\s)[#@:/]\S*$")
+        SendText " "
+    Sleep 120              ; time for the chat to take in the text
+    Send "{Enter}"
 }
 
 WaitForRelease(key, longest) {
