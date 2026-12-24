@@ -30,6 +30,15 @@ Two extra options:
 Closing the window keeps the shortcuts working. To stop them, right-click the
 **H** icon and choose **Pause shortcuts** or **Quit**.
 
+## Updates
+
+The app checks this GitHub page about every 4 hours. If there is a newer version, it
+downloads it, installs it and restarts itself. Your shortcuts are kept, and the previous
+version is saved as `HotkeyApp.old`.
+
+To turn this off, untick **Install updates automatically** in the window. To check right
+away, right-click the **H** icon and choose **Check for updates**.
+
 ## Good to know
 
 - Shortcuts are saved in `HotkeyApp.ini`, next to the script, as plain text.

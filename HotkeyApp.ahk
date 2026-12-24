@@ -7,6 +7,10 @@
 Persistent
 
 APP_NAME := "Hotkey App"
+VERSION := "1.1.0"   ; raise this for every upload, or nobody gets the update
+UPDATE_URL := "https://raw.githubusercontent.com/leaderd-dotcom/hotkey-app/main/HotkeyApp.ahk"
+UPDATE_EVERY := 4 * 60 * 60 * 1000   ; 4 hours
+UPDATE_RETRY := 10 * 60 * 1000       ; 10 minutes, when the window was open
 MENU_KEY := "^!m"
 INI_FILE := A_ScriptDir "\HotkeyApp.ini"
 STOP_FILE := A_ScriptDir "\HotkeyApp.stopped"   ; exists after the user chose Quit
@@ -31,6 +35,7 @@ Shortcuts := []          ; each one: {key, text, enter}
 ActiveKeys := []         ; keys currently switched on
 InsertIsPrintScreen := true
 AltTapHello := false
+AutoUpdate := true
 Paused := false
 DialogOpen := false
 
@@ -40,6 +45,9 @@ BuildWindow()
 OnMessage(SHOW_MSG, (*) => ShowWindow())
 Hotkey(MENU_KEY, (*) => ShowWindow(), "S")   ; "S" = works even while paused
 ApplyShortcuts()
+SetTimer(CheckForUpdates, -30000)
+if A_Args.Length > 0 && A_Args[1] = "/updated"
+    TrayTip("Updated to version " VERSION, APP_NAME)
 
 ; ---------- The two special keys ----------
 #HotIf InsertIsPrintScreen
@@ -55,7 +63,7 @@ Insert::PrintScreen
 
 ; ---------- Saving and loading ----------
 LoadSettings() {
-    global InsertIsPrintScreen, AltTapHello
+    global InsertIsPrintScreen, AltTapHello, AutoUpdate
     if !FileExist(INI_FILE) {
         Shortcuts.Push({key: "^h", text: "Hello sir", enter: false})
         SaveSettings()
@@ -63,6 +71,7 @@ LoadSettings() {
     }
     InsertIsPrintScreen := IniRead(INI_FILE, "Settings", "InsertIsPrintScreen", "1") = "1"
     AltTapHello := IniRead(INI_FILE, "Settings", "AltTapHello", "0") = "1"
+    AutoUpdate := IniRead(INI_FILE, "Settings", "AutoUpdate", "1") = "1"
     count := Integer(IniRead(INI_FILE, "Settings", "Count", "0"))
     Loop count {
         section := "Shortcut" A_Index
@@ -80,7 +89,7 @@ LoadSettings() {
 SaveSettings() {
     ; Write a new file first, then swap it in, so a crash cannot lose the old one.
     out := "[Settings]`r`nInsertIsPrintScreen=" (InsertIsPrintScreen ? 1 : 0)
-        . "`r`nAltTapHello=" (AltTapHello ? 1 : 0) "`r`nCount=" Shortcuts.Length "`r`n"
+        . "`r`nAltTapHello=" (AltTapHello ? 1 : 0) "`r`nAutoUpdate=" (AutoUpdate ? 1 : 0) "`r`nCount=" Shortcuts.Length "`r`n"
     for item in Shortcuts
         out .= "[Shortcut" A_Index "]`r`nKey=" item.key "`r`nText=" Encode(item.text)
             . "`r`nEnter=" (item.enter ? 1 : 0) "`r`n"
@@ -147,6 +156,7 @@ BuildTray() {
     A_TrayMenu.Delete()
     A_TrayMenu.Add("Open", (*) => ShowWindow())
     A_TrayMenu.Add("Pause shortcuts", (*) => TogglePause())
+    A_TrayMenu.Add("Check for updates", (*) => CheckForUpdates(true))
     A_TrayMenu.Add()
     A_TrayMenu.Add("Quit", (*) => QuitApp())
     A_TrayMenu.Default := "Open"
@@ -187,17 +197,22 @@ BuildWindow() {
     box2 := MainGui.Add("Checkbox", "xm", "Tapping left Alt alone types `"Hello`" and presses Enter")
     box2.Value := AltTapHello
     box2.OnEvent("Click", (ctrl, *) => SetOption("AltTapHello", ctrl.Value))
+    box3 := MainGui.Add("Checkbox", "xm", "Install updates automatically (this is version " VERSION ")")
+    box3.Value := AutoUpdate
+    box3.OnEvent("Click", (ctrl, *) => SetOption("AutoUpdate", ctrl.Value))
     MainGui.SetFont("s9 c666666")
     MainGui.Add("Text", "xm y+14", "Closing this window keeps the shortcuts working. Open it again with Ctrl+Alt+M.")
     RefreshList()
 }
 
 SetOption(name, value) {
-    global InsertIsPrintScreen, AltTapHello
+    global InsertIsPrintScreen, AltTapHello, AutoUpdate
     if name = "InsertIsPrintScreen"
         InsertIsPrintScreen := !!value
-    else
+    else if name = "AltTapHello"
         AltTapHello := !!value
+    else
+        AutoUpdate := !!value
     SaveSettings()
 }
 
@@ -300,3 +315,47 @@ CheckKey(key, row) {
             return NiceKey(key) " is already in your list."
     return ""
 }
+
+; ---------- Automatic updates ----------
+; Looks at GitHub for a higher VERSION, checks the file, swaps it in and restarts.
+CheckForUpdates(byHand := false) {
+    static busy := false
+    if busy || (!byHand && !AutoUpdate)
+        return
+    ; Never restart while the user has the window open.
+    if !byHand && (DialogOpen || DllCall("IsWindowVisible", "Ptr", MainGui.Hwnd)) {
+        SetTimer(CheckForUpdates, -UPDATE_RETRY)
+        return
+    }
+    busy := true
+    result := ""
+    newFile := A_ScriptDir "\HotkeyApp.new"
+    try {
+        Download("*0 " UPDATE_URL, newFile)
+        code := FileRead(newFile, "UTF-8")
+        if !RegExMatch(code, 'm)^VERSION := "([\d.]+)"', &found) || !InStr(code, "`n; END OF " "HOTKEY APP")
+            throw Error("The downloaded file is not complete.")
+        if VerCompare(found[1], VERSION) <= 0
+            result := "You have the newest version (" VERSION ")."
+        else if RunWait('"' A_AhkPath '" /ErrorStdOut /validate "' newFile '"', , "Hide") != 0
+            throw Error("The new version has a mistake in it, so it was not installed.")
+        else if DialogOpen
+            result := "Finish adding your shortcut first, then try again."
+        else {
+            FileCopy(A_ScriptFullPath, A_ScriptDir "\HotkeyApp.old", true)
+            FileMove(newFile, A_ScriptFullPath, true)
+            Suspend(true)
+            DllCall("CloseHandle", "Ptr", appMutex)   ; lets the new copy start
+            Run('"' A_AhkPath '" "' A_ScriptFullPath '" /updated')
+            ExitApp
+        }
+    } catch as err {
+        result := "Could not update: " err.Message
+    }
+    try FileDelete(newFile)
+    busy := false
+    SetTimer(CheckForUpdates, -UPDATE_EVERY)
+    if byHand
+        MsgBox(result, APP_NAME, "Iconi")
+}
+; END OF HOTKEY APP
