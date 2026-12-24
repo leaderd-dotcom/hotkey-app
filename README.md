@@ -19,6 +19,9 @@ Press **Ctrl+Alt+M** to open the window.
 - **Add**: press the keys you want, write the text (one or more lines), and click Save.
 - **Change / Delete**: click a shortcut in the list first.
 - **Press Enter after the text**: useful for sending chat messages.
+- **One message / Separate messages**: for text with several lines. *One message* starts new
+  lines with Shift+Enter, so a chat app does not send too early. *Separate messages* presses
+  Enter after each line and skips empty lines.
 
 It comes with one example: **Ctrl+H** types "Hello sir".
 

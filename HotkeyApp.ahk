@@ -8,7 +8,7 @@
 Persistent
 
 APP_NAME := "Hotkey App"
-VERSION := "1.1.1"   ; raise this for every upload, or nobody gets the update
+VERSION := "1.2.0"   ; raise this for every upload, or nobody gets the update
 UPDATE_URL := "https://raw.githubusercontent.com/leaderd-dotcom/hotkey-app/main/HotkeyApp.ahk"
 UPDATE_EVERY := 4 * 60 * 60 * 1000   ; 4 hours
 UPDATE_RETRY := 10 * 60 * 1000       ; 10 minutes, when the app was in use
@@ -31,7 +31,7 @@ if A_LastError = 183 {
 }
 try FileDelete(STOP_FILE)
 
-Shortcuts := []          ; each one: {key, text, enter}
+Shortcuts := []          ; each one: {key, text, enter, separate}
 ActiveKeys := []         ; keys currently switched on
 InsertIsPrintScreen := true
 AltTapHello := false
@@ -108,7 +108,7 @@ Insert::Send "{PrintScreen}"      ; Shift+Insert and Ctrl+Insert keep working
 LoadSettings() {
     global InsertIsPrintScreen, AltTapHello, AutoUpdate
     if !FileExist(INI_FILE) {
-        Shortcuts.Push({key: "^h", text: "Hello sir", enter: false})
+        Shortcuts.Push({key: "^h", text: "Hello sir", enter: false, separate: false})
         TrySave()
         return
     }
@@ -135,7 +135,8 @@ LoadSettings() {
             continue
         key := FixKey(old)
         repaired := repaired || key != old
-        Shortcuts.Push({key: key, text: Decode(saved.Get("Text", "[]")), enter: saved.Get("Enter", "0") = "1"})
+        Shortcuts.Push({key: key, text: Decode(saved.Get("Text", "[]")), enter: saved.Get("Enter", "0") = "1",
+            separate: saved.Get("Separate", "0") = "1"})
     }
     if repaired
         TrySave()
@@ -156,7 +157,7 @@ SaveSettings() {
         . "`r`nAltTapHello=" (AltTapHello ? 1 : 0) "`r`nAutoUpdate=" (AutoUpdate ? 1 : 0) "`r`nCount=" Shortcuts.Length "`r`n"
     for item in Shortcuts
         out .= "[Shortcut" A_Index "]`r`nKey=" item.key "`r`nText=" Encode(item.text)
-            . "`r`nEnter=" (item.enter ? 1 : 0) "`r`n"
+            . "`r`nEnter=" (item.enter ? 1 : 0) "`r`nSeparate=" (item.separate ? 1 : 0) "`r`n"
     temp := INI_FILE ".new"
     if FileExist(temp)
         FileDelete(temp)
@@ -277,7 +278,28 @@ TypeText(item) {
     ; Type after the key is let go. A held key would repeat and mix extra letters into the text.
     base := BaseCode(SplitKey(item.key).main)
     WaitForRelease(base, 3000)
-    SendText item.text
+    lines := StrSplit(item.text, "`n")
+    if item.separate {
+        ; Every line is its own message. Empty lines are left out.
+        first := true
+        for line in lines {
+            if Trim(line) = ""
+                continue
+            if !first {
+                Send "{Enter}"
+                Sleep 200          ; time for the chat to send it and empty its box
+            }
+            SendText line
+            first := false
+        }
+    } else {
+        ; Shift+Enter starts a new line in a chat without sending the message.
+        for line in lines {
+            if A_Index > 1
+                Send "+{Enter}"
+            SendText line
+        }
+    }
     if item.enter
         Send "{Enter}"
     WaitForRelease(base, 10000)
@@ -325,7 +347,7 @@ BuildWindow() {
     MainGui := Gui(, APP_NAME)
     MainGui.SetFont("s10", "Segoe UI")
     MainGui.Add("Text", , "Press the keys, and the text is typed for you.")
-    List := MainGui.Add("ListView", "w520 r9 -Multi Grid", ["Keys", "Types this", "Then Enter"])
+    List := MainGui.Add("ListView", "w520 r9 -Multi Grid", ["Keys", "Types this", "Several lines", "Then Enter"])
     List.OnEvent("DoubleClick", (ctrl, row) => row ? EditShortcut(row) : 0)
     MainGui.Add("Button", "w100 Section", "Add").OnEvent("Click", (*) => EditShortcut(0))
     MainGui.Add("Button", "w100 ys", "Change").OnEvent("Click", (*) => WithSelected(EditShortcut))
@@ -365,10 +387,12 @@ ShowWindow() {
 RefreshList() {
     List.Delete()
     for item in Shortcuts
-        List.Add(, NiceKey(item.key), StrReplace(item.text, "`n", " / "), item.enter ? "Yes" : "")
-    List.ModifyCol(1, 130)
-    List.ModifyCol(2, 290)
-    List.ModifyCol(3, 80)
+        List.Add(, NiceKey(item.key), StrReplace(item.text, "`n", " / "),
+            !InStr(item.text, "`n") ? "" : item.separate ? "Separate" : "One message", item.enter ? "Yes" : "")
+    List.ModifyCol(1, 110)
+    List.ModifyCol(2, 220)
+    List.ModifyCol(3, 100)
+    List.ModifyCol(4, 80)
 }
 
 WithSelected(action) {
@@ -397,7 +421,7 @@ EditShortcut(row) {
     global DialogOpen := true
     Suspend(true)        ; so pressing a used shortcut here does not type its text
     MainGui.Opt("+Disabled")
-    item := row ? Shortcuts[row] : {key: "", text: "", enter: false}
+    item := row ? Shortcuts[row] : {key: "", text: "", enter: false, separate: false}
     dlg := Gui("+Owner" MainGui.Hwnd, row ? "Change shortcut" : "Add shortcut")
     dlg.SetFont("s10", "Segoe UI")
     dlg.Add("Text", , "1. Click here and press the keys, for example Ctrl+J:")
@@ -405,7 +429,11 @@ EditShortcut(row) {
     FillKeyBox(keyBox, item.key)
     dlg.Add("Text", "y+14", "2. Text to type:")
     textBox := dlg.Add("Edit", "w380 r5 WantReturn", StrReplace(item.text, "`n", "`r`n"))
-    enterBox := dlg.Add("Checkbox", , "Press Enter after the text")
+    dlg.Add("Text", "y+14", "3. If the text has several lines, send them as:")
+    oneBox := dlg.Add("Radio", , "One message")
+    separateBox := dlg.Add("Radio", , "Separate messages, one for each line")
+    (item.separate ? separateBox : oneBox).Value := 1
+    enterBox := dlg.Add("Checkbox", "y+14", "Press Enter after the text (sends the last message)")
     enterBox.Value := item.enter
     dlg.Add("Button", "w100 Section y+14 Default", "Save").OnEvent("Click", Save)
     dlg.Add("Button", "w100 ys", "Cancel").OnEvent("Click", CloseDialog)
@@ -427,7 +455,7 @@ EditShortcut(row) {
             && MsgBox(NiceKey(key) " is already used by most programs (copy, paste, save and so on). It will stop doing that.`n`nUse it anyway?",
                 APP_NAME, "YesNo Icon! Default2 Owner" dlg.Hwnd) != "Yes"
             return
-        changed := {key: key, text: text, enter: !!enterBox.Value}
+        changed := {key: key, text: text, enter: !!enterBox.Value, separate: !!separateBox.Value}
         if row
             Shortcuts[row] := changed
         else
